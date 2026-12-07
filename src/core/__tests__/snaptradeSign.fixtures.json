@@ -1,0 +1,50 @@
+{
+  "comment": "Known-input fixtures for SnapTrade signing. The expected_signature values are NOT canonical values from SnapTrade's debug endpoint — they are produced by Node's crypto.createHmac using the test consumer key, and the test asserts the Web Crypto implementation in src/core/snaptradeSign.ts produces the same digest for the same input. Before going live, validate at least one fixture against SnapTrade's published debug endpoint with a real consumer key to confirm the algorithm interop. Architect ADR-034 makes that a release gate.",
+  "test_consumer_key": "test-consumer-key-do-not-use-in-production",
+  "vectors": [
+    {
+      "name": "GET listUserAccounts — no body, sorted query",
+      "input": {
+        "path": "/api/v1/snapTrade/listUserAccounts",
+        "query": "clientId=TEST&timestamp=1700000000&userId=test-user&userSecret=test-user-secret",
+        "content": null
+      }
+    },
+    {
+      "name": "GET with unsorted query input — canonicalizeQuery must sort",
+      "input_query_record": {
+        "userId": "test-user",
+        "clientId": "TEST",
+        "userSecret": "test-user-secret",
+        "timestamp": "1700000000"
+      },
+      "expected_canonical_query": "clientId=TEST&timestamp=1700000000&userId=test-user&userSecret=test-user-secret"
+    },
+    {
+      "name": "POST registerUser with body — sorted recursively",
+      "input": {
+        "path": "/api/v1/snapTrade/registerUser",
+        "query": "clientId=TEST&timestamp=1700000000",
+        "content": { "userId": "test-user" }
+      }
+    },
+    {
+      "name": "Deeply nested body keys are sorted at every level",
+      "input": {
+        "path": "/api/v1/example",
+        "query": "a=1&b=2",
+        "content": {
+          "z_outer": {
+            "z_inner": 1,
+            "a_inner": 2
+          },
+          "a_outer": [
+            { "z": 1, "a": 2 },
+            { "m": 3 }
+          ]
+        }
+      },
+      "expected_canonical_payload": "{\"content\":{\"a_outer\":[{\"a\":2,\"z\":1},{\"m\":3}],\"z_outer\":{\"a_inner\":2,\"z_inner\":1}},\"path\":\"/api/v1/example\",\"query\":\"a=1&b=2\"}"
+    }
+  ]
+}

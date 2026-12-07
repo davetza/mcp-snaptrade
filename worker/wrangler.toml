@@ -1,0 +1,63 @@
+name = "snaptrade-mcp"
+main = "src/index.ts"
+compatibility_date = "2026-04-01"
+
+# Disable the default `snaptrade-mcp.davetza.workers.dev` URL. Worker is only
+# reachable via the custom domain — closes the back-door route by which a
+# .workers.dev URL could be discovered and bypass any DNS/zone-level controls.
+# Same posture as freeagent-mcp (ADR-033).
+workers_dev = false
+
+# Custom domain on the example.com zone. Wrangler creates the DNS record
+# automatically when the worker is deployed with this binding. The OAuth-
+# protected MCP endpoint is `https://snaptrade-mcp.example.com/mcp`.
+routes = [
+  { pattern = "snaptrade-mcp.example.com", custom_domain = true },
+]
+
+[vars]
+# Public host used to build the SnapTrade Connection Portal customRedirect URL.
+WORKER_PUBLIC_HOST = "snaptrade-mcp.example.com"
+
+# KV namespaces — TWO bindings, separated by concern.
+#
+# OAUTH_KV: Required by @cloudflare/workers-oauth-provider. Holds issued
+# access tokens, refresh tokens, registered clients, PKCE state. The library
+# REQUIRES this exact binding name. Never reuse for app data.
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# SNAPTRADE_KV: Holds the SINGLE SnapTrade user tuple ({userId, userSecret}).
+# Write-once-never-rotated under one well-known key `snaptrade:user`. KV's
+# eventual consistency is a non-issue here (unlike freeagent-mcp's refresh
+# token rotation race) because there is no rotation — register-user is called
+# exactly once and the result is stable for the lifetime of the deployment.
+[[kv_namespaces]]
+binding = "SNAPTRADE_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# Secrets are set via `wrangler secret put` and never live in this file:
+#   wrangler secret put SNAPTRADE_CLIENT_ID    — Public-ish SnapTrade partner identifier
+#   wrangler secret put SNAPTRADE_CONSUMER_KEY — MASTER HMAC SIGNING SECRET. Leak = full
+#                                                impersonation of all SnapTrade users
+#                                                under this clientId. Treat as P0.
+#   wrangler secret put ADMIN_SECRET           — Pre-shared secret gating /authorize completion.
+#                                                Generate with `openssl rand -hex 32`.
+#
+# Compared to freeagent-mcp, the following secrets are NOT used:
+#   FREEAGENT_CLIENT_ID        — replaced by SNAPTRADE_CLIENT_ID
+#   FREEAGENT_CLIENT_SECRET    — replaced by SNAPTRADE_CONSUMER_KEY (semantic equivalent)
+#   STATE_SIGNING_SECRET       — deleted. No inner OAuth dance (HMAC signing is stateless).
+
+[observability]
+enabled = true
+
+# Workers Rate Limiting (free-tier). 10 requests per 60s, keyed by client IP.
+# Gates /oauth/register to defend OAUTH_KV against DCR flood from a single
+# source. Defense-in-depth behind the edge WAF rate-limit rule.
+[[unsafe.bindings]]
+name = "DCR_RATELIMIT"
+type = "ratelimit"
+namespace_id = "9101"
+simple = { limit = 10, period = 60 }
